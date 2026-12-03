@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! SigmaOS-removable-media-management: removable media management component model.
 //!
 //! Real implementation: medias, events, validation, deterministic storage.
