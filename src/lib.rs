@@ -1,178 +1,96 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-//! SigmaOS-removable-media-management: removable media management component model.
+//! SigmaOS-removable-media-management — removable media inventory.
 //!
-//! Real implementation: medias, events, validation, deterministic storage.
-//! Replaces the placeholder stub.
+//! Parses `lsblk` (RM/TRAN/TYPE columns) and `udisksctl status`
+//! to find USB/SD/removable devices and their mount state.
 
-use std::collections::BTreeMap;
-use std::fmt;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Media {
-    pub id: String,
+/// A block device entry.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BlockDev {
     pub name: String,
-    pub kind: String,
-    pub detail: String,
+    pub dev_type: String, // disk/part
+    pub removable: bool,
+    pub transport: String, // usb/sata/nvme/mmc
+    pub model: String,
+    pub size: String,
+    pub mountpoints: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Event {
-    pub id: String,
-    pub subject: String,
-    pub detail: String,
-    pub timestamp: u64,
-}
-
-#[derive(Debug)]
-pub enum RemovableMediaManagementError {
-    EmptyMediaName,
-    DuplicateMedia(String),
-    EmptyEventSubject,
-    Io(std::io::Error),
-    CorruptLine(usize),
-}
-
-impl fmt::Display for RemovableMediaManagementError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::EmptyMediaName => write!(f, "media name must not be empty"),
-            Self::DuplicateMedia(id) => write!(f, "duplicate media {:?}", id),
-            Self::EmptyEventSubject => write!(f, "event subject must not be empty"),
-            Self::Io(e) => write!(f, "io error: {e}"),
-            Self::CorruptLine(n) => write!(f, "corrupt store line {n}"),
-        }
-    }
-}
-
-impl std::error::Error for RemovableMediaManagementError {}
-
-pub struct RemovableMediaManagement {
-    pub name: String,
-    medias: BTreeMap<String, Media>,
-    events: BTreeMap<String, Event>,
-}
-
-impl RemovableMediaManagement {
-    pub fn new(name: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            medias: BTreeMap::new(),
-            events: BTreeMap::new(),
-        }
-    }
-
-    pub fn add_media(&mut self, item: Media) -> Result<(), RemovableMediaManagementError> {
-        if item.name.trim().is_empty() {
-            return Err(RemovableMediaManagementError::EmptyMediaName);
-        }
-        let id = item.id.clone();
-        if self.medias.contains_key(&id) {
-            return Err(RemovableMediaManagementError::DuplicateMedia(id.clone()));
-        }
-        self.medias.insert(id, item);
-        Ok(())
-    }
-
-    pub fn media_count(&self) -> usize {
-        self.medias.len()
-    }
-
-    pub fn get_media(&self, id: &str) -> Option<&Media> {
-        self.medias.get(id)
-    }
-
-    pub fn add_event(&mut self, event: Event) -> Result<(), RemovableMediaManagementError> {
-        if event.subject.trim().is_empty() {
-            return Err(RemovableMediaManagementError::EmptyEventSubject);
-        }
-        self.events.insert(event.id.clone(), event);
-        Ok(())
-    }
-
-    pub fn event_count(&self) -> usize {
-        self.events.len()
-    }
-
-    pub fn get_event(&self, id: &str) -> Option<&Event> {
-        self.events.get(id)
-    }
-    /// Iterate all items in deterministic (id-sorted) order.
-    pub fn medias(&self) -> impl Iterator<Item = &Media> {
-        self.medias.values()
-    }
-
-    /// Iterate all events in deterministic (id-sorted) order.
-    pub fn events(&self) -> impl Iterator<Item = &Event> {
-        self.events.values()
-    }
-
-    /// Persist items and events to `path` in a tab-separated text format.
-    /// Field tabs/newlines are flattened to spaces on write.
-    pub fn save_to(&self, path: &std::path::Path) -> std::io::Result<()> {
-        let flat = |s: &str| s.replace(['\t', '\n', '\r'], " ");
-        let mut out = String::new();
-        for it in self.medias.values() {
-            out.push_str(&format!(
-                "M\t{}\t{}\t{}\t{}\n",
-                flat(&it.id),
-                flat(&it.name),
-                flat(&it.kind),
-                flat(&it.detail)
-            ));
-        }
-        for e in self.events.values() {
-            out.push_str(&format!(
-                "E\t{}\t{}\t{}\t{}\n",
-                flat(&e.id),
-                flat(&e.subject),
-                flat(&e.detail),
-                e.timestamp
-            ));
-        }
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(path, out)
-    }
-
-    /// Load items and events previously written by `save_to`.
-    /// Missing files yield an empty store; malformed lines are rejected.
-    pub fn load_from(path: &std::path::Path) -> Result<Self, RemovableMediaManagementError> {
-        let mut store = Self::new("default");
-        let text = match std::fs::read_to_string(path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(store),
-            Err(e) => return Err(RemovableMediaManagementError::Io(e)),
-        };
-        for (lineno, line) in text.lines().enumerate() {
-            let bad = || RemovableMediaManagementError::CorruptLine(lineno + 1);
-            let fields: Vec<&str> = line.split('\t').collect();
-            match fields.as_slice() {
-                ["M", id, name, kind, detail] => {
-                    store
-                        .add_media(Media {
-                            id: (*id).into(),
-                            name: (*name).into(),
-                            kind: (*kind).into(),
-                            detail: (*detail).into(),
-                        })
-                        .map_err(|_| bad())?;
-                }
-                ["E", id, subject, detail, ts] => {
-                    let timestamp = ts.parse::<u64>().map_err(|_| bad())?;
-                    store
-                        .add_event(Event {
-                            id: (*id).into(),
-                            subject: (*subject).into(),
-                            detail: (*detail).into(),
-                            timestamp,
-                        })
-                        .map_err(|_| bad())?;
-                }
-                _ => return Err(bad()),
+/// Parse `lsblk -P` (KEY="value" pairs per line).
+pub fn parse_lsblk(text: &str) -> Vec<BlockDev> {
+    text.lines()
+        .filter_map(|l| {
+            if l.trim().is_empty() {
+                return None;
             }
-        }
-        Ok(store)
+            let get = |key: &str| -> Option<String> {
+                let pat = format!("{key}=\"");
+                let i = l.find(&pat)? + pat.len();
+                let rest = &l[i..];
+                let j = rest.find('"')?;
+                Some(rest[..j].to_string())
+            };
+            // mountpoints may hold multiple space-separated paths in one string
+            let mps = get("MOUNTPOINTS")
+                .unwrap_or_default()
+                .split_whitespace()
+                .map(str::to_string)
+                .collect();
+            Some(BlockDev {
+                name: get("NAME")?,
+                dev_type: get("TYPE").unwrap_or_default(),
+                removable: get("RM").as_deref() == Some("1"),
+                transport: get("TRAN").unwrap_or_default(),
+                model: get("MODEL").unwrap_or_default(),
+                size: get("SIZE").unwrap_or_default(),
+                mountpoints: mps,
+            })
+        })
+        .collect()
+}
+
+/// Parse `udisksctl status` object list.
+pub fn parse_udisks_status(text: &str) -> Vec<(String, String)> {
+    // lines like "  nvme0n1    WD PC SN740..."
+    text.lines()
+        .map(str::trim)
+        .filter(|l| {
+            !l.is_empty() && !l.starts_with("MODEL") && !l.starts_with('-') && !l.contains("----")
+        })
+        .filter_map(|l| {
+            let toks: Vec<&str> = l.split_whitespace().collect();
+            if toks.len() < 2 {
+                return None;
+            }
+            let name = toks.last()?.to_string();
+            let model = toks[..toks.len() - 1].join(" ");
+            Some((name, model))
+        })
+        .collect()
+}
+
+/// Devices worth reporting: removable OR usb/mmc transport OR has mount.
+pub fn interesting(devs: &[BlockDev]) -> Vec<&BlockDev> {
+    devs.iter()
+        .filter(|d| {
+            d.removable || d.transport == "usb" || d.transport == "mmc" || !d.mountpoints.is_empty()
+        })
+        .collect()
+}
+
+/// Mount-state summary.
+pub fn mount_summary(devs: &[BlockDev]) -> (usize, usize) {
+    let mounted = devs.iter().filter(|d| !d.mountpoints.is_empty()).count();
+    (mounted, devs.len() - mounted)
+}
+
+/// Live lsblk inventory.
+pub fn live_lsblk() -> Vec<BlockDev> {
+    let out = std::process::Command::new("lsblk")
+        .args(["-P", "-o", "NAME,TYPE,RM,TRAN,MODEL,SIZE,MOUNTPOINTS"])
+        .output();
+    match out {
+        Ok(o) if o.status.success() => parse_lsblk(&String::from_utf8_lossy(&o.stdout)),
+        _ => vec![],
     }
 }
 
@@ -180,61 +98,50 @@ impl RemovableMediaManagement {
 mod tests {
     use super::*;
 
-    fn sample_media(id: &str, name: &str) -> Media {
-        Media {
-            id: id.into(),
-            name: name.into(),
-            kind: "default".into(),
-            detail: String::new(),
-        }
+    #[test]
+    fn parse_row() {
+        let t = "NAME=\"sda\" TYPE=\"disk\" RM=\"1\" TRAN=\"usb\" MODEL=\"SanDisk\" SIZE=\"14.6G\" MOUNTPOINTS=\"/media/user/USB\"\nNAME=\"sr0\" TYPE=\"rom\" RM=\"1\" TRAN=\"sata\" MODEL=\"ASUS\" SIZE=\"\" MOUNTPOINTS=\"\"\n";
+        let v = parse_lsblk(t);
+        assert_eq!(v.len(), 2);
+        assert!(v[0].removable);
+        assert_eq!(v[0].transport, "usb");
+        assert_eq!(v[0].model, "SanDisk");
+        assert_eq!(v[0].mountpoints, vec!["/media/user/USB"]);
+        assert_eq!(v[1].dev_type, "rom");
     }
 
     #[test]
-    fn test_create() {
-        let m = RemovableMediaManagement::new("RemovableMediaManagement");
-        assert_eq!(m.name, "RemovableMediaManagement");
-        assert_eq!(m.media_count(), 0);
-        assert_eq!(m.event_count(), 0);
+    fn udisks_parse() {
+        let t = "MODEL                     REVISION  SERIAL               DEVICE\n--------------------------------------------------------------------------\nWD PC SN740 73101100 232734808475 nvme0n1\n";
+        let v = parse_udisks_status(t);
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].0, "nvme0n1");
     }
 
     #[test]
-    fn test_add_media() {
-        let mut m = RemovableMediaManagement::new("RemovableMediaManagement");
-        m.add_media(sample_media("a1", "Alpha")).unwrap();
-        assert_eq!(m.media_count(), 1);
-        assert!(m.get_media("a1").is_some());
-    }
-
-    #[test]
-    fn test_empty_name_rejected() {
-        let mut m = RemovableMediaManagement::new("RemovableMediaManagement");
-        assert!(m.add_media(sample_media("x", "   ")).is_err());
-    }
-
-    #[test]
-    fn test_duplicate_rejected() {
-        let mut m = RemovableMediaManagement::new("RemovableMediaManagement");
-        m.add_media(sample_media("x", "One")).unwrap();
-        assert!(m.add_media(sample_media("x", "Two")).is_err());
-    }
-
-    #[test]
-    fn test_event_validation() {
-        let mut m = RemovableMediaManagement::new("RemovableMediaManagement");
-        let bad = Event {
-            id: "e1".into(),
-            subject: "".into(),
-            detail: String::new(),
-            timestamp: 0,
-        };
-        assert!(m.add_event(bad).is_err());
-        let good = Event {
-            id: "e1".into(),
-            subject: "boot".into(),
-            detail: String::new(),
-            timestamp: 1,
-        };
-        m.add_event(good).unwrap();
-        assert_eq!(m.event_count(), 1);
+    fn interesting_filter() {
+        let devs = vec![
+            BlockDev {
+                name: "nvme0n1".into(),
+                dev_type: "disk".into(),
+                removable: false,
+                transport: "nvme".into(),
+                model: "SSD".into(),
+                size: "476G".into(),
+                mountpoints: vec![],
+            },
+            BlockDev {
+                name: "sda".into(),
+                dev_type: "disk".into(),
+                removable: true,
+                transport: "usb".into(),
+                model: "Flash".into(),
+                size: "16G".into(),
+                mountpoints: vec![],
+            },
+        ];
+        let i = interesting(&devs);
+        assert_eq!(i.len(), 1);
+        assert_eq!(i[0].name, "sda");
     }
 }

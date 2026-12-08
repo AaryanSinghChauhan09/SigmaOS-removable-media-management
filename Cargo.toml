@@ -3,8 +3,12 @@ name = "SigmaOS-removable-media-management"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "SigmaOS removable-media-management component - filesystem"
+description = "SigmaOS removable-media-management component - backend dispatch"
 
 [lib]
 name = "removable_media_management"
 path = "src/lib.rs"
+
+[[bin]]
+name = "SigmaOS-removable-media-management"
+path = "src/main.rs"
