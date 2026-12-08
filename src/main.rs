@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 use removable_media_management::*;
 
 fn main() {

@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! SigmaOS-removable-media-management — removable media inventory.
 //!
 //! Parses `lsblk` (RM/TRAN/TYPE columns) and `udisksctl status`
