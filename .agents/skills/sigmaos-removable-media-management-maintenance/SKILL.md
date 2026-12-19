@@ -1,6 +1,6 @@
 ---
 name: sigmaos-removable-media-management-maintenance
-description: Maintain SigmaOS-removable-media-management (system): Removable Media Management
+description: "Maintain SigmaOS-removable-media-management (system): Removable Media Management"
 ---
 
 # SigmaOS-removable-media-management Maintenance & Parity Skill
