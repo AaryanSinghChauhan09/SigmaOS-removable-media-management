@@ -3,7 +3,7 @@ name = "SigmaOS-removable-media-management"
 tier = 2
 stability = "beta"
 language = "rust"
-description = "Removable Media Management"
+description = "Removable media inventory."
 upstream = []
 
 [contract]

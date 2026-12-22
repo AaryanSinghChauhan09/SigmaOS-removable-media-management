@@ -1,10 +1,10 @@
 # SigmaOS-removable-media-management
 
-Removable Media Management
+Removable media inventory.
 
 ## Overview
 
-`SigmaOS-removable-media-management` — Removable Media Management. It follows the fleet-wide
+`SigmaOS-removable-media-management` — Removable media inventory.. It follows the fleet-wide
 engineering principles: single responsibility, fail-fast errors, secure
 defaults, AAA-tested code, and SigmaOS identity only.
 

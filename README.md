@@ -1,6 +1,6 @@
 # SigmaOS-removable-media-management
 
-- **Description:** Removable Media Management
+- **Description:** Removable media inventory.
 - **Language:** rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 2 source file(s), ~178 non-empty LOC
 - **Tests:** `tests/` present

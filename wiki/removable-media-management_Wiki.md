@@ -1,6 +1,6 @@
 # SigmaOS-removable-media-management Component Wiki
 
-Removable Media Management
+Removable media inventory.
 
 ## Component contract
 
