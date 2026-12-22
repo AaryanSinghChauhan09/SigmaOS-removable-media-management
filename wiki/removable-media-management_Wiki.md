@@ -4,7 +4,7 @@ Removable Media Management
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `SigmaOS-removable-media-management`, `sigmaos-removable-media-management`
 - **Maturity:** Implemented
 - **Language:** rust
 
